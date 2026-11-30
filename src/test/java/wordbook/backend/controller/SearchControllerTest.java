@@ -20,10 +20,12 @@ import wordbook.backend.error.ErrorCode;
 import wordbook.backend.error.api.RequestInProgressException;
 import wordbook.backend.error.api.TemporarilyUnavailableException;
 import wordbook.backend.error.api.UsageExhaustedException;
+import wordbook.backend.error.api.WordRejectedException;
 import wordbook.backend.search.SearchService;
 
 import java.util.stream.Stream;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -44,9 +46,9 @@ class SearchControllerTest {
     private static final String USER = "testUser";
     private static final String IDEM_KEY = "3f2b8c1e-9a4d-4e6f-8b2a-1c3d5e7f9a0b";
     private static final String VALID_BODY = """
-            {"keyword": "apple", "lang": "en"}
+            {"keyword": "apple", "lang": "English"}
             """;
-    private static final WordSearchRequestDTO VALID_REQUEST = new WordSearchRequestDTO("apple", "en", null, null);
+    private static final WordSearchRequestDTO VALID_REQUEST = new WordSearchRequestDTO("apple", "English", null, null);
 
     @Autowired
     private MockMvc mockMvc;
@@ -131,8 +133,18 @@ class SearchControllerTest {
         return Stream.of(
                 Arguments.of(new RequestInProgressException(), ErrorCode.REQUEST_IN_PROGRESS),
                 Arguments.of(new UsageExhaustedException(), ErrorCode.USAGE_EXHAUSTED),
-                Arguments.of(new TemporarilyUnavailableException(new RuntimeException("Redis 장애")), ErrorCode.TEMPORARILY_UNAVAILABLE)
+                Arguments.of(new TemporarilyUnavailableException(new RuntimeException("Redis 장애")), ErrorCode.TEMPORARILY_UNAVAILABLE),
+                Arguments.of(new WordRejectedException(ErrorCode.WORD_NOT_FOUND), ErrorCode.WORD_NOT_FOUND),
+                Arguments.of(new WordRejectedException(ErrorCode.MEANING_MISMATCH), ErrorCode.MEANING_MISMATCH),
+                Arguments.of(new WordRejectedException(ErrorCode.CONTENT_REJECTED), ErrorCode.CONTENT_REJECTED)
         );
+    }
+
+    @Test
+    void 모델_거절_코드는_모두_422다() {
+        assertThat(ErrorCode.WORD_NOT_FOUND.getHttpStatus().value()).isEqualTo(422);
+        assertThat(ErrorCode.MEANING_MISMATCH.getHttpStatus().value()).isEqualTo(422);
+        assertThat(ErrorCode.CONTENT_REJECTED.getHttpStatus().value()).isEqualTo(422);
     }
 
     @ParameterizedTest
@@ -152,7 +164,7 @@ class SearchControllerTest {
     @WithMockUser(username = USER)
     void keyword가_공백이면_400과_필드_사유를_응답한다() throws Exception {
         검색_요청("""
-                {"keyword": " ", "lang": "en"}
+                {"keyword": " ", "lang": "English"}
                 """)
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
@@ -165,7 +177,7 @@ class SearchControllerTest {
     @WithMockUser(username = USER)
     void keyword가_50자를_넘으면_400을_응답한다() throws Exception {
         검색_요청("""
-                {"keyword": "%s", "lang": "en"}
+                {"keyword": "%s", "lang": "English"}
                 """.formatted("a".repeat(51)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
@@ -185,6 +197,72 @@ class SearchControllerTest {
                 .andExpect(jsonPath("$.message").value(containsString("lang")));
 
         서비스가_호출되지_않았다();
+    }
+
+    // ===== 입력 사전 검사: OpenAI 호출 전에 걸러낸다 (차감 없음) =====
+
+    private ResultActions 검색_요청(String keyword, String lang) throws Exception {
+        return 검색_요청("""
+                {"keyword": "%s", "lang": "%s"}
+                """.formatted(keyword, lang));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"English", "english", "ENGLISH"})
+    @WithMockUser(username = USER)
+    void lang은_대소문자_구분없이_English를_받고_English로_맞춰서_넘긴다(String lang) throws Exception {
+        검색_요청("apple", lang).andExpect(status().isOk());
+
+        verify(searchService).search(USER, IDEM_KEY, VALID_REQUEST);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"en", "Korean", "Englishh", ""})
+    @WithMockUser(username = USER)
+    void lang이_English가_아니면_400을_응답한다(String lang) throws Exception {
+        검색_요청("apple", lang)
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.message").value(containsString("lang")));
+
+        서비스가_호출되지_않았다();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"apple", "give up", "mother-in-law", "don't"})
+    @WithMockUser(username = USER)
+    void keyword는_영문자와_공백_하이픈_아포스트로피를_받는다(String keyword) throws Exception {
+        검색_요청(keyword, "English").andExpect(status().isOk());
+
+        verify(searchService).search(USER, IDEM_KEY, new WordSearchRequestDTO(keyword, "English", null, null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "사과",          // 한글
+            "apple1",        // 숫자
+            "app!e",         // 기호
+            "りんご",        // 다른 문자
+            "-apple",        // 기호로 시작
+            "apple-",        // 기호로 끝남
+            "give--up",      // 기호 연속
+    })
+    @WithMockUser(username = USER)
+    void keyword에_영문자_외_문자가_있으면_400을_응답한다(String keyword) throws Exception {
+        검색_요청(keyword, "English")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"))
+                .andExpect(jsonPath("$.message").value(containsString("keyword")));
+
+        서비스가_호출되지_않았다();
+    }
+
+    @Test
+    @WithMockUser(username = USER)
+    void keyword_앞뒤_공백은_지우고_중간_공백은_하나로_합쳐서_넘긴다() throws Exception {
+        검색_요청("  give   up  ", "English").andExpect(status().isOk());
+
+        verify(searchService).search(USER, IDEM_KEY, new WordSearchRequestDTO("give up", "English", null, null));
     }
 
     @Test

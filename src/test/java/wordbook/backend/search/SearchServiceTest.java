@@ -3,6 +3,7 @@ package wordbook.backend.search;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -17,9 +18,12 @@ import wordbook.backend.error.api.AIUnavailableException;
 import wordbook.backend.error.api.RequestInProgressException;
 import wordbook.backend.error.api.TemporarilyUnavailableException;
 import wordbook.backend.error.api.UsageExhaustedException;
+import wordbook.backend.error.api.WordRejectedException;
 import wordbook.backend.redis.IdempotencyResult;
 import wordbook.backend.redis.RedisService;
 import wordbook.backend.usage.UsageService;
+
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -53,7 +57,7 @@ class SearchServiceTest {
     private final JsonMapper objectMapper = JsonMapper.builder().build();
     private SearchService searchService;
 
-    private final WordSearchRequestDTO request = new WordSearchRequestDTO("apple", "en", null, null);
+    private final WordSearchRequestDTO request = new WordSearchRequestDTO("apple", "English", null, null);
     private final WordResponseDTO aiResponse = WordResponseDTO.builder().word("apple").example("I ate an apple.").build();
     private final WordResponseDTO saved = WordResponseDTO.builder().wordId(1L).word("apple").example("I ate an apple.").build();
 
@@ -73,6 +77,23 @@ class SearchServiceTest {
 
     private WordResponseDTO 검색() {
         return searchService.search(USER, IDEM_KEY, request);
+    }
+
+    //DONE 값 형식: 성공 {"status":"OK","response":{...}}, 거절 {"status":"REJECTED","code":"..."}
+    private String DONE_성공(WordResponseDTO response) {
+        return objectMapper.writeValueAsString(Map.of("status", "OK", "response", response));
+    }
+
+    private String DONE_거절(ErrorCode code) {
+        return objectMapper.writeValueAsString(Map.of("status", "REJECTED", "code", code.name()));
+    }
+
+    //markIdempotencyDone에 넘긴 JSON을 Map으로 읽는다
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> 기록된_DONE() {
+        ArgumentCaptor<String> json = ArgumentCaptor.forClass(String.class);
+        verify(redisService).markIdempotencyDone(eq(REDIS_KEY), json.capture());
+        return objectMapper.readValue(json.getValue(), Map.class);
     }
 
     // ===== 성공 =====
@@ -106,13 +127,15 @@ class SearchServiceTest {
     }
 
     @Test
-    void DONE에는_저장_결과를_JSON으로_기록한다() {
+    void DONE에는_성공_상태와_저장_결과를_기록한다() {
         처음_오는_키();
         AI호출과_저장이_성공한다();
 
         검색();
 
-        verify(redisService).markIdempotencyDone(REDIS_KEY, objectMapper.writeValueAsString(saved));
+        Map<String, Object> done = 기록된_DONE();
+        assertThat(done.get("status")).isEqualTo("OK");
+        assertThat(objectMapper.convertValue(done.get("response"), WordResponseDTO.class)).isEqualTo(saved);
     }
 
     @Test
@@ -130,7 +153,7 @@ class SearchServiceTest {
     @Test
     void 이미_DONE인_키면_저장된_응답을_반환하고_다시_처리하지_않는다() {
         given(redisService.tryStart(REDIS_KEY))
-                .willReturn(IdempotencyResult.done(objectMapper.writeValueAsString(saved)));
+                .willReturn(IdempotencyResult.done(DONE_성공(saved)));
 
         WordResponseDTO result = 검색();
 
@@ -267,5 +290,62 @@ class SearchServiceTest {
         assertThat(result).isEqualTo(saved);
         verify(usageService, never()).refundUsage(anyString());
         verify(redisService, never()).releaseIdempotency(anyString());
+    }
+
+    // ===== 모델 거절(422): 차감 유지, 거절도 DONE으로 기록 =====
+
+    @Test
+    void 모델이_거절하면_같은_예외를_던지고_환불하지_않으며_거절을_DONE으로_기록한다() {
+        처음_오는_키();
+        WordRejectedException rejected = new WordRejectedException(ErrorCode.WORD_NOT_FOUND);
+        given(apiService.getResponseEX(request)).willThrow(rejected);
+
+        assertThatThrownBy(this::검색).isSameAs(rejected);
+
+        // OpenAI 비용이 이미 나갔으므로 사용량을 돌려주지 않는다
+        verify(usageService).decreaseUsage(USER);
+        verify(usageService, never()).refundUsage(anyString());
+        verify(wordService, never()).createWord(any(), anyString());
+        verify(redisService, never()).releaseIdempotency(anyString());
+        Map<String, Object> done = 기록된_DONE();
+        assertThat(done.get("status")).isEqualTo("REJECTED");
+        assertThat(done.get("code")).isEqualTo("WORD_NOT_FOUND");
+    }
+
+    @Test
+    void 거절이_기록된_키로_다시_요청하면_같은_422를_던지고_다시_처리하지_않는다() {
+        given(redisService.tryStart(REDIS_KEY)).willReturn(IdempotencyResult.done(DONE_거절(ErrorCode.MEANING_MISMATCH)));
+
+        assertThatThrownBy(this::검색)
+                .isInstanceOf(WordRejectedException.class)
+                .extracting("errorCode").isEqualTo(ErrorCode.MEANING_MISMATCH);
+
+        verify(usageService, never()).decreaseUsage(anyString());
+        verify(apiService, never()).getResponseEX(any());
+        verify(redisService, never()).markIdempotencyDone(anyString(), anyString());
+    }
+
+    @Test
+    void 거절_뒤_DONE_기록이_실패해도_거절_예외를_그대로_던진다() {
+        처음_오는_키();
+        WordRejectedException rejected = new WordRejectedException(ErrorCode.CONTENT_REJECTED);
+        given(apiService.getResponseEX(request)).willThrow(rejected);
+        willThrow(new RedisConnectionFailureException("Redis 연결 실패"))
+                .given(redisService).markIdempotencyDone(eq(REDIS_KEY), anyString());
+
+        assertThatThrownBy(this::검색).isSameAs(rejected);
+
+        verify(usageService, never()).refundUsage(anyString());
+    }
+
+    @Test
+    void DONE의_status를_알_수_없으면_503을_던지고_다시_처리하지_않는다() {
+        given(redisService.tryStart(REDIS_KEY)).willReturn(IdempotencyResult.done("{\"status\":\"WHAT\"}"));
+
+        assertThatThrownBy(this::검색)
+                .isInstanceOf(TemporarilyUnavailableException.class);
+
+        verify(usageService, never()).decreaseUsage(anyString());
+        verify(apiService, never()).getResponseEX(any());
     }
 }

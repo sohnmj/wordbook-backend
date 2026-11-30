@@ -9,6 +9,8 @@ import wordbook.backend.domain.word.entity.WordEntity;
 import wordbook.backend.domain.word.repository.WordRepository;
 
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Service
 public class WordService {
@@ -65,12 +67,20 @@ public class WordService {
     }
 
     //예문에서 단어 위치 찾기
-    public void getIndexFromExample(WordResponseDTO wordResponseDTO) {
-        String example = wordResponseDTO.getExample();
-        String word=wordResponseDTO.getUseword();
-        int startIndex = example.indexOf(word);
-        int lastIndex = startIndex + word.length()-1;
-        wordResponseDTO.setStartIndex(startIndex);
-        wordResponseDTO.setLastIndex(lastIndex);
+    public void getIndexFromExample(WordResponseDTO dto) {
+        dto.setStartIndex(-1);
+        dto.setLastIndex(-1);
+        String example= dto.getExample();
+        for(String target:new String[]{dto.getWord(),dto.getUseword()}){
+            if(target==null||target.isBlank()) continue;
+            Matcher m = Pattern.compile("(?<![A-Za-z])" + Pattern.quote(target) + "(?![A-Za-z])",
+                    Pattern.CASE_INSENSITIVE).matcher(example);
+            if (m.find()) {
+                dto.setStartIndex(m.start());
+                dto.setLastIndex(m.end() - 1);
+                dto.setUseword(m.group());
+                return;
+            }
+        }
     }
 }

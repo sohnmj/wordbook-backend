@@ -60,6 +60,16 @@ class WordServiceIndexTest {
     }
 
     @Test
+    void useword와_word가_모두_예문에_있으면_useword를_찾는다() {
+        // word인 run이 앞에 있어도 실제로 쓰인 형태인 ran을 강조해야 한다
+        WordResponseDTO dto = 위치_계산("I run daily, and I ran today.", "ran", "run");
+
+        assertThat(dto.getStartIndex()).isEqualTo(19);
+        assertThat(dto.getLastIndex()).isEqualTo(21);
+        assertThat(dto.getUseword()).isEqualTo("ran");
+    }
+
+    @Test
     void useword가_null이면_word로_찾는다() {
         WordResponseDTO dto = 위치_계산("I ate an apple.", null, "apple");
 

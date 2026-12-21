@@ -71,7 +71,8 @@ public class WordService {
         dto.setStartIndex(-1);
         dto.setLastIndex(-1);
         String example= dto.getExample();
-        for(String target:new String[]{dto.getWord(),dto.getUseword()}){
+        if(example==null)return;
+        for(String target:new String[]{dto.getUseword(),dto.getWord()}){
             if(target==null||target.isBlank()) continue;
             Matcher m = Pattern.compile("(?<![A-Za-z])" + Pattern.quote(target) + "(?![A-Za-z])",
                     Pattern.CASE_INSENSITIVE).matcher(example);

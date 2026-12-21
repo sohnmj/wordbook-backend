@@ -221,16 +221,17 @@ POST /api/v2/openai/search
 
 | 필드 | 타입 | 필수 | 설명 |
 |---|---|---|---|
-| keyword | String | O | 대상 단어, 최대 50자 |
-| lang | String | O | 대상 언어 |
-| meaning | String | X | 원하는 의미, 최대 100자 |
-| topic | String | X | 주제·상황, 최대 100자 |
+| keyword | String | O | 대상 단어, 최대 50자. 영문자 묶음 사이에 공백·`-`·`'` 하나만 허용(`give up`, `mother-in-law`, `don't`). 앞뒤 공백은 지우고 연속 공백은 하나로 합친다. |
+| lang | String | O | `English`만 허용(대소문자 무시) |
+| meaning | String | X | 원하는 의미(한국어·영어), 최대 100자 |
+| topic | String | X | 주제·상황, 최대 100자. 응답의 `topic`에 그대로 들어간다. |
 
 [응답] 200, WordResponse (아래 공통 모델 참고)
 
 - 생성된 단어는 사용자 단어로 저장된다.
-- 사용량이 1 차감된다. OpenAI 호출이나 저장이 실패하면 환불된다.
-- 같은 키로 24시간 안에 다시 요청하면, 차감·호출 없이 처음 응답을 그대로 돌려준다.
+- `word`는 사전 기본형(`ran` → `run`), `useword`는 예문에 쓰인 형태다.
+- 사용량이 1 차감된다. OpenAI 호출이나 저장이 실패하면 환불된다. **422는 환불하지 않는다.**
+- 같은 키로 24시간 안에 다시 요청하면, 차감·호출 없이 처음 결과(200 또는 422)를 그대로 돌려준다.
 
 [오류] 본문은 `{"code": "...", "message": "..."}`
 
@@ -238,8 +239,11 @@ POST /api/v2/openai/search
 |---|---|---|---|
 | 400 | `INVALID_INPUT` | body 검증 실패, JSON 아님, `Idempotency-Key` 누락·형식 오류 | 변화 없음 |
 | 409 | `REQUEST_IN_PROGRESS` | 같은 키의 요청이 처리 중. 1~2초 뒤 같은 키로 재시도 | 변화 없음 |
+| 422 | `WORD_NOT_FOUND` | 사전에 없는 단어, 오타, 다른 언어의 단어, 고유명사만 있는 단어 | 차감(환불 없음) |
+| 422 | `MEANING_MISMATCH` | `meaning`이 단어의 어떤 뜻도 아님 | 차감(환불 없음) |
+| 422 | `CONTENT_REJECTED` | OpenAI가 생성을 거부(refusal) | 차감(환불 없음) |
 | 429 | `USAGE_EXHAUSTED` | 일일 사용량 소진 | 변화 없음 |
-| 503 | `AI_UNAVAILABLE` | OpenAI 호출 실패(타임아웃·5xx 등), 응답 JSON 파싱 실패 | 환불 |
+| 503 | `AI_UNAVAILABLE` | OpenAI 호출 실패(타임아웃·5xx 등), 응답 JSON 파싱 실패, 예문 누락 | 환불 |
 | 503 | `TEMPORARILY_UNAVAILABLE` | Redis 장애, 저장된 응답 복원 실패. 새 키로 재시도 | 변화 없음 |
 | 500 | (Spring 기본 에러 JSON) | 단어 저장 실패 | 환불 |
 
@@ -488,15 +492,15 @@ GET /healthcheck/env
 | 필드 | 타입 | 설명 |
 |---|---|---|
 | wordId | Long | 단어 id |
-| word | String | 원형 |
-| meaning | String | 뜻 |
-| lang | String | 언어 |
+| word | String | 사전 기본형 |
+| meaning | String | 예문에서 쓰인 뜻(한국어) |
+| lang | String | 언어 (`English`) |
 | example | String | 예문 |
-| topic | String | 주제 |
+| topic | String | 요청에 보낸 주제. 안 보냈으면 null |
 | translation | String | 예문 번역(한국어) |
 | useword | String | 예문에 실제로 쓰인 형태 |
-| startIndex | int | 예문 안 `useword` 시작 위치 (없으면 -1) |
-| lastIndex | int | 예문 안 `useword` 끝 위치 (해당 위치 포함) |
+| startIndex | int | 예문 안 `useword` 시작 위치. 못 찾으면 -1 |
+| lastIndex | int | 예문 안 `useword` 끝 위치(해당 위치 포함). 못 찾으면 -1 |
 
 ### WordBookList
 

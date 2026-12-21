@@ -2,7 +2,7 @@
 
 OpenAI 호출(`/api/v2/openai/search`)의 에러 처리, 과금 보호, 대기 시간 상한 작업의 계획과 진행 상황이다.
 
-- 결정 이유와 감수한 점: [ADR.md](./ADR.md) (ADR-001~007)
+- 결정 이유와 감수한 점: [ADR.md](./ADR.md) (ADR-001~008)
 - 요청·응답·에러 코드 명세: [API.md](./API.md)의 "예문 생성"
 - 프론트 전달 사항: [FRONTEND_CHANGES.md](./FRONTEND_CHANGES.md)
 
@@ -64,13 +64,13 @@ spring:
 
 jar로 확인한 기본값과 문서 확인이 필요한 항목은 [notes/spring-ai-retry.md](./notes/spring-ai-retry.md)에 있다.
 
-## 5. 진행 상황 (2026-11-27 기준)
+## 5. 진행 상황 (2026-12-21 기준)
 
 **1. 에러 기반** (master 머지, PR #8)
 - [x] 전용 예외(`UsageExhaustedException`, `AIUnavailableException` 등)와 공통 에러 바디
 - [x] `CustomControllerAdvice`의 `MethodArgumentNotValidException` import 수정
 - [x] `GET` → `POST` + `@RequestBody` DTO
-- [ ] `@Size` 검증: keyword·meaning·topic 완료, **`lang` 미적용**
+- [x] `@Size` 검증: keyword·meaning·topic 완료, `lang`은 `English`만 허용으로 대체(5번)
 - [x] OpenAI 예외와 파싱 실패를 `AIUnavailableException`으로 변환
 
 **2. 타임아웃·재시도** (master 머지, PR #8)
@@ -84,13 +84,13 @@ jar로 확인한 기본값과 문서 확인이 필요한 항목은 [notes/spring
 - [x] `possibleUsage` 사전 확인 제거
 - [x] 환불 실패가 원래 예외를 덮지 않게 처리(suppressed)
 
-**4. 멱등성 키** (`refactor` 브랜치, master 머지 전)
+**4. 멱등성 키** (master 머지, PR #9)
 - [x] Redis 상태(`IN_PROGRESS` / `DONE`), 409 처리, 실패 시 키 삭제
 - [x] Redis 장애 fail-closed(503), 헤더 UUID 검증
 - [x] `SearchService` 분리, 코드 정리
 - [x] 테스트: `SearchServiceTest`, `RedisServiceIdempotencyTest`, `SearchControllerTest`
 - [x] 문서: ADR-005·006, `API.md`, CLAUDE.md, `FRONTEND_CHANGES.md`
-- [ ] 프론트 반영 확인 후 master 머지
+- [x] 프론트 반영, master 머지
 - [ ] 수동 확인: 같은 키 재요청 시 차감 없이 같은 응답, 동시 요청 시 409
 
 ### 확인 방법
@@ -99,9 +99,18 @@ jar로 확인한 기본값과 문서 확인이 필요한 항목은 [notes/spring
 
 ## 6. 남은 일과 후속 과제
 
+**5. 단어 검증과 프롬프트 재설계** (master 머지, PR #10, ADR-008)
+- [x] 서버 사전 검사: keyword 영어 규칙·공백 정리, lang `English`만
+- [x] Structured Outputs(strict) + `status`, 422 거절 3종(환불 없음), DONE 형식 변경
+- [x] 하이라이트 위치 대체 검색·-1, topic은 요청 값
+- [x] 프롬프트 재작성, 평가 18/18 (2026-11-28)
+- [x] 문서: ADR-008, `API.md`, `FRONTEND_CHANGES.md` 2차
+- [x] master 머지, 프론트에 2차 변경 전달
+- [ ] 프론트 2차 반영 확인
+
 **다음 작업**
-- [ ] 프롬프트 `usedWord` ↔ JSON 형식 `useword` 불일치 (NPE 가능)
-- [ ] `lang`에 `@Size`
+- [x] 프롬프트 `usedWord` ↔ JSON 형식 `useword` 불일치 → Structured Outputs로 해결
+- [x] `lang` 검증 → `English`만 허용으로 해결
 - [ ] 단어 저장 실패의 상태 코드 결정 (현재 500)
 - [ ] `HttpMessageNotReadableException` 로그에 사용자 입력이 섞이지 않게
 - [ ] 동시성 확인: 잔량 1에서 동시 요청 시 OpenAI 1회만 호출 (실제 DB 필요)

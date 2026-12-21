@@ -17,9 +17,13 @@ ADR-004 결정의 근거 자료다. Spring AI 2.0.0-M2 / Boot 4.0.1 jar의 설�
 - HTTP 타임아웃 설정은 `spring.http.clients.connect-timeout`, `read-timeout`이다(단수형 `client`는 4.0.0부터 deprecated). Spring AI 쪽에는 타임아웃 설정이 없다.
 - 그릴링 때 합의한 "연결 3s / 응답 10s / 총 20s"는 재시도 1회를 넣으면 최악 26s라서, 시도당 값을 2s/7s로 줄였다.
 
+## 실행으로 확인 (2026-12-21, 로컬, read-timeout 1ms)
+- Spring AI의 `RestClient`는 `spring.http.clients.read-timeout`을 따른다. cause: `ResourceAccessException` → `io.netty.handler.timeout.ReadTimeoutException`. 실제 클라이언트는 Reactor Netty(`ReactorClientHttpRequest`)다.
+- `max-attempts=1`은 재시도 1회(총 2번 시도)다. 스택의 `RetryTemplate.java:186`이 재시도 호출 위치이고(첫 시도는 146), 총 2.9s가 걸렸다. 재시도가 2회였다면 백오프만 1s + 5s = 6s 이상이다.
+- 실패 후 환불 UPDATE가 실행된다.
+
 ## 문서 확인 필요
-- `max-attempts`가 `RetryPolicy.maxRetries`에 그대로 들어간다. "첫 시도를 뺀 재시도 횟수"로 보이지만 Framework 문서로 확인해야 한다.
-- Spring AI의 `RestClient`가 `spring.http.clients.*` 타임아웃을 실제로 따르는지. 클라이언트 구현에 따라 connect 타임아웃에 TLS 핸드셰이크가 포함되는지도 달라진다(classpath에 Reactor Netty가 있다).
+- `connect-timeout`도 적용되는지, 그리고 TLS 핸드셰이크 시간이 포함되는지(Reactor Netty 기준).
 - read 타임아웃이 바이트 사이 간격인지 응답 전체 시간인지. 바이트 사이 간격이면 응답이 조금씩 계속 오는 경우 7s를 넘을 수 있다.
 - `RetryPolicy.Builder.timeout(Duration)`의 의미(데드라인 확인에 쓸 수 있는지)
 - OpenAI 429 에러 본문 형식(나중에 rate limit만 재시도하게 바꿀 경우)

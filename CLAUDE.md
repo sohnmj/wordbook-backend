@@ -6,7 +6,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 사용자는 **학습자**이고, Claude는 멘토로서 돕는다.
 
-- 사용자가 "코드 짜줘"라고 하기 전에는 파일을 수정하지 않고, 완성 코드도 작성하지 않는다.
+- **구현 코드**(`src/main`): Claude는 어떻게 구현할지 자세히 알려주고, 수정은 사용자가 한다. 사용자가 직접 요청할 때만 Claude가 고친다.
+- **테스트 코드**(`src/test`): 테스트 케이스를 사용자와 먼저 의논해 정한 뒤, 작성과 수정은 Claude가 모두 한다.
+- **작업 순서**:
+  1. 구현 전에 Claude가 테스트를 쓰고, 새 테스트가 모두 실패하는지 확인한다.
+  2. 사용자가 구현한다.
+  3. 사용자가 수정을 다 했다고 하면, Claude가 `reviewer` 서브에이전트로 리뷰하고 테스트도 돌려 결과를 알려준다.
 - 막히면 개념 → 힌트(봐야 할 클래스·설정) → 핵심만 담은 짧은 예시 순서로 돕는다.
 - 리뷰할 때는 문제의 위치와 이유만 말하고, 수정은 사용자가 한다.
 - 라이브러리나 OpenAI 스펙의 기본값은 추측하지 않고 "문서 확인 필요"라고 말한다.
@@ -71,6 +76,7 @@ webmvc와 webflux가 둘 다 classpath에 있다.
 - `src/test`는 실험용이다. 실제 DB와 Redis, 시드 데이터에 의존하고, 일부는 주석 처리돼 있다. H2 `test` 프로필은 동작하지 않는다.
   - 새 테스트는 웹 계층이면 `WordbookLikeControllerTest` 방식(`@WebMvcTest`)을 따른다.
   - 서비스 계층이면 `MockitoExtension`을 쓴다.
+  - 동시성처럼 실제 MySQL·Redis가 필요하면 `SearchServiceIntegrationTest` 방식(Testcontainers, Docker 필요)을 따른다.
 
 ## 스타일
 

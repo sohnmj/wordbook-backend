@@ -14,9 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 명령어
 
-- `./gradlew compileJava`: 빠른 컴파일 확인
 - `./gradlew build -x test`: CI와 같은 빌드
-- `./gradlew test --tests "<FQCN>[.<method>]"`: 단일 테스트 실행
 - `./gradlew bootRun`: 로컬 실행. 환경변수와 외부 MySQL, Redis가 필요하다.
 - `docker compose up my-redis`: 로컬 Redis 실행
 
@@ -38,8 +36,6 @@ webmvc와 webflux가 둘 다 classpath에 있다.
 
 ## 구조
 
-- 컨트롤러는 `controller`에 모여 있다.
-- 도메인은 `domain.<aggregate>/{dto,entity,repository,service}` 아래에 있다.
 - 공통 관심사는 최상위 패키지 `security`, `redis`, `mail`, `usage`, `api`, `config`에 있다.
 - 서비스는 다른 aggregate의 repository를 직접 쓰지 않고, 그 aggregate의 **서비스**를 통해 접근한다.
 - 엔티티에는 setter가 없다. 변경은 이름 있는 메서드로 하고, 저장은 dirty checking에 맡긴다.
@@ -57,8 +53,11 @@ webmvc와 webflux가 둘 다 classpath에 있다.
 ## AI 예문 생성과 사용량
 
 - 호출 경로: `POST /api/v2/openai/search`(헤더 `Idempotency-Key` 필수, UUID) → `search.SearchService`가 멱등성 키 → 선차감 → AI 호출 → 단어 저장 → `DONE` 기록 순으로 조립한다. 실패하면 환불하고 키를 지운다. `SearchService`에는 `@Transactional`을 붙이지 않는다.
-- `ChatClientService`가 Spring AI `ChatClient`를 **동기**로 호출한다. 응답은 엄격한 JSON이고 실패는 `AIUnavailableException`(503)으로 바꾼다.
-- 멱등성 키: Redis `idem:<user>:<key>`, 값은 `IN_PROGRESS`(30s) 또는 `DONE:<응답 JSON>`(24h). Redis 장애 시 503(fail-closed).
+- `ChatClientService`가 Spring AI `ChatClient`를 **동기**로 호출한다. 응답 형식은 strict JSON Schema(`ApiResponseDTO`, `status` enum)이고, 실패는 `AIUnavailableException`(503)으로 바꾼다.
+- 모델 거절(`WORD_NOT_FOUND`, `MEANING_MISMATCH`)과 OpenAI refusal(`CONTENT_REJECTED`)은 `WordRejectedException`(422)이다. **환불하지 않고** 키도 지우지 않는다(ADR-008).
+  - 이 예외를 `catch (RuntimeException)` 안에서 던지거나 그 앞에서 잡지 않으면 503으로 바뀌어 버린다. catch 순서와 try 범위에 주의.
+- 프롬프트나 모델을 바꾸면 `scripts/prompt-eval.sh`로 `docs/notes/prompt-eval.md`의 평가 케이스를 다시 돌린다(실제 과금).
+- 멱등성 키: Redis `idem:<user>:<key>`, 값은 `IN_PROGRESS`(30s) 또는 `DONE:{"status":"OK","response":...}` / `DONE:{"status":"REJECTED","code":...}`(24h). Redis 장애 시 503(fail-closed).
 - 타임아웃·재시도는 `application.yml`의 `spring.ai.retry.*`, `spring.http.clients.*`로만 설정한다(최대 1회 재시도, 최악 19s).
 - 설계 결정은 `docs/ADR.md`, 전체 계획은 `docs/AI_RESILIENCE_PLAN.md`에 있다.
 - 사용량은 두 단계다.

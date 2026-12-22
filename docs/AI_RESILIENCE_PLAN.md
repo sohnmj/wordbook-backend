@@ -119,4 +119,5 @@ jar로 확인한 기본값과 문서 확인이 필요한 항목은 [notes/spring
 - 재시도 직전 데드라인 확인 → ADR-004
 - 같은 키에 다른 요청 내용 검사(요청 해시) → ADR-006
 - `DONE` 기록 실패 대비, 키 소유권 확인 → ADR-006
-- `UsageScheduler` 키 이름 버그, OpenAI 대시보드 월 한도 → ADR-007
+- [x] `UsageScheduler` 키 이름 버그 (2026-12-22)
+- OpenAI 대시보드 월 한도 → ADR-007

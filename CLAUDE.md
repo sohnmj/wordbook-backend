@@ -68,11 +68,11 @@ webmvc와 webflux가 둘 다 classpath에 있다.
 - 사용량은 두 단계다.
   - Redis Lua(`RedisService.getUsage`): 하루 1회 claim을 처리한다. 키는 `usage:<user>`와 전역 키 `wordbook:ai_api:limit`이다.
   - claim에 성공하면 DB `usage`에 +10을 더한다. 검색 1회마다 조건부 UPDATE로 1씩 차감한다.
+  - 전역 한도는 `UsageScheduler`가 매일 10시(KST)에 `RedisService.resetGlobalApiLimit()`로 다시 채운다. 키와 한도 값은 `RedisService`에만 둔다.
 - 후속 과제: 재시도 직전 데드라인 확인, 비동기 처리·폴링(ADR-007).
 
 ## 알려진 문제
 
-- `UsageScheduler`는 `API:usage` 키를 리셋한다. Lua 스크립트가 쓰는 키(`wordbook:ai_api:limit`)와 이름이 달라서 전역 한도가 다시 채워지지 않는다.
 - `src/test`는 실험용이다. 실제 DB와 Redis, 시드 데이터에 의존하고, 일부는 주석 처리돼 있다. H2 `test` 프로필은 동작하지 않는다.
   - 새 테스트는 웹 계층이면 `WordbookLikeControllerTest` 방식(`@WebMvcTest`)을 따른다.
   - 서비스 계층이면 `MockitoExtension`을 쓴다.

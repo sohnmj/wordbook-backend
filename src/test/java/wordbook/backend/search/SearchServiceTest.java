@@ -8,6 +8,7 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import tools.jackson.databind.json.JsonMapper;
 import wordbook.backend.api.service.ApiService;
 import wordbook.backend.domain.word.dto.WordResponseDTO;
@@ -222,6 +223,23 @@ class SearchServiceTest {
     }
 
     @Test
+    void 차감_중_DB_오류가_나면_503을_던지고_키를_지우며_환불하지_않는다() {
+        처음_오는_키();
+        CannotCreateTransactionException dbDown = new CannotCreateTransactionException("DB 연결 실패");
+        willThrow(dbDown).given(usageService).decreaseUsage(USER);
+
+        assertThatThrownBy(this::검색)
+                .isInstanceOf(TemporarilyUnavailableException.class)
+                .hasCause(dbDown)
+                .extracting("errorCode").isEqualTo(ErrorCode.TEMPORARILY_UNAVAILABLE);
+
+        verify(redisService).releaseIdempotency(REDIS_KEY);
+        verify(apiService, never()).getResponseEX(any());
+        // 차감된 적이 없으므로 환불하면 1회가 공짜로 늘어난다
+        verify(usageService, never()).refundUsage(anyString());
+    }
+
+    @Test
     void AI호출이_실패하면_원래_예외를_던지고_환불하고_키를_지운다() {
         처음_오는_키();
         AIUnavailableException aiFail = new AIUnavailableException(new RuntimeException("OpenAI 장애"));
@@ -236,13 +254,16 @@ class SearchServiceTest {
     }
 
     @Test
-    void 단어_저장이_실패하면_원래_예외를_던지고_환불하고_키를_지운다() {
+    void 단어_저장이_실패하면_503을_던지고_환불하고_키를_지운다() {
         처음_오는_키();
         IllegalStateException saveFail = new IllegalStateException("저장 실패");
         given(apiService.getResponseEX(request)).willReturn(aiResponse);
         given(wordService.createWord(aiResponse, USER)).willThrow(saveFail);
 
-        assertThatThrownBy(this::검색).isSameAs(saveFail);
+        assertThatThrownBy(this::검색)
+                .isInstanceOf(TemporarilyUnavailableException.class)
+                .hasCause(saveFail)
+                .extracting("errorCode").isEqualTo(ErrorCode.TEMPORARILY_UNAVAILABLE);
 
         verify(usageService).refundUsage(USER);
         verify(redisService).releaseIdempotency(REDIS_KEY);

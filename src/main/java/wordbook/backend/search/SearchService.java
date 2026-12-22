@@ -12,6 +12,7 @@ import wordbook.backend.domain.word.service.WordService;
 import wordbook.backend.error.ErrorCode;
 import wordbook.backend.error.api.RequestInProgressException;
 import wordbook.backend.error.api.TemporarilyUnavailableException;
+import wordbook.backend.error.api.UsageExhaustedException;
 import wordbook.backend.error.api.WordRejectedException;
 import wordbook.backend.redis.IdempotencyResult;
 import wordbook.backend.redis.RedisService;
@@ -55,15 +56,19 @@ public class SearchService {
 
         try {
             usageService.decreaseUsage(username);
-        } catch (RuntimeException ex) {
+        } catch (UsageExhaustedException ex) {
             releaseQuietly(key);
             throw ex;
+        }
+        catch(RuntimeException e){
+            releaseQuietly(key);
+            throw new TemporarilyUnavailableException(e);
         }
 
         WordResponseDTO saved;
         try {
             WordResponseDTO response = apiService.getResponseEX(dto);
-            saved = wordService.createWord(response, username);
+            saved = saveWord(response, username);
         }
         catch (WordRejectedException ex){
             markDoneQuietly(key, Map.of("status","REJECTED","code",ex.getErrorCode().name()));
@@ -118,7 +123,13 @@ public class SearchService {
             throw new TemporarilyUnavailableException(ex);
         }
     }
-
+    private WordResponseDTO saveWord(WordResponseDTO response, String username) {
+        try {
+            return wordService.createWord(response, username);
+        } catch (RuntimeException ex) {
+            throw new TemporarilyUnavailableException(ex);
+        }
+    }
     private void refundQuietly(String username, RuntimeException ex) {
         try {
             usageService.refundUsage(username);

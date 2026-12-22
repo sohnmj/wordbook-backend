@@ -68,7 +68,7 @@ webmvc와 webflux가 둘 다 classpath에 있다.
 - 사용량은 두 단계다.
   - Redis Lua(`RedisService.getUsage`): 하루 1회 claim을 처리한다. 키는 `usage:<user>`와 전역 키 `wordbook:ai_api:limit`이다.
   - claim에 성공하면 DB `usage`에 +10을 더한다. 검색 1회마다 조건부 UPDATE로 1씩 차감한다.
-- 후속 과제: 재시도 직전 데드라인 확인, 단어 저장 실패의 상태 코드, 비동기 처리·폴링(ADR-007).
+- 후속 과제: 재시도 직전 데드라인 확인, 비동기 처리·폴링(ADR-007).
 
 ## 알려진 문제
 

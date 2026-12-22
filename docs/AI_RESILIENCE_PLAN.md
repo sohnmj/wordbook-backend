@@ -33,7 +33,7 @@ OpenAI 호출(`/api/v2/openai/search`)의 에러 처리, 과금 보호, 대기 �
 3. **선차감**: 조건부 UPDATE, 별도 트랜잭션으로 커밋. 잔량 없음 → 키 삭제 후 429 (ADR-003)
 4. **OpenAI 호출**: 4장의 시간 예산 (ADR-004)
 5. **단어 저장 → `DONE` 기록**(응답 JSON, TTL 24h). 기록 실패는 WARN 후 200 (ADR-006)
-6. **4·5 실패 시**: 환불 + 키 삭제 후 원래 예외. AI 실패는 503, 저장 실패는 현재 500
+6. **4·5 실패 시**: 환불 + 키 삭제 후 원래 예외. AI 실패는 503 `AI_UNAVAILABLE`, 저장 실패는 503 `TEMPORARILY_UNAVAILABLE`
 
 ## 4. 시간 예산
 
@@ -111,7 +111,7 @@ jar로 확인한 기본값과 문서 확인이 필요한 항목은 [notes/spring
 **다음 작업**
 - [x] 프롬프트 `usedWord` ↔ JSON 형식 `useword` 불일치 → Structured Outputs로 해결
 - [x] `lang` 검증 → `English`만 허용으로 해결
-- [ ] 단어 저장 실패의 상태 코드 결정 (현재 500)
+- [x] 단어 저장 실패와 차감 중 DB 오류 → 503 `TEMPORARILY_UNAVAILABLE` (ADR-003)
 - [ ] `HttpMessageNotReadableException` 로그에 사용자 입력이 섞이지 않게
 - [x] 동시성 확인: 잔량 1에서 동시 요청 시 OpenAI 1회만 호출 (`SearchServiceIntegrationTest`)
 

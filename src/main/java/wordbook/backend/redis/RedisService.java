@@ -20,6 +20,7 @@ public class RedisService {
 
     private final String VERIFIED_EMAIL="verify";
     private final String API_USAGE="wordbook:ai_api:limit";
+    private static final String GLOBAL_DAILY_LIMIT="100";
     private final StringRedisTemplate stringRedisTemplate;
     private final DefaultRedisScript<Long> GET_API_SCRIPT;
 
@@ -95,10 +96,14 @@ public class RedisService {
                 GET_API_SCRIPT,
                 Arrays.asList(usageKey, API_USAGE),
                 "86400",
-                "100"
+                GLOBAL_DAILY_LIMIT
         );
 
         return result;
+    }
+    //매일 전역 한도를 다시 채운다.
+    public void resetGlobalApiLimit(){
+        stringRedisTemplate.opsForValue().set(API_USAGE,GLOBAL_DAILY_LIMIT);
     }
 
     //멱등성 키 등록하기

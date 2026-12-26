@@ -33,7 +33,7 @@ OpenAI 호출(`/api/v2/openai/search`)의 에러 처리, 과금 보호, 대기 �
 3. **선차감**: 조건부 UPDATE, 별도 트랜잭션으로 커밋. 잔량 없음 → 키 삭제 후 429 (ADR-003)
 4. **OpenAI 호출**: 4장의 시간 예산 (ADR-004)
 5. **단어 저장 → `DONE` 기록**(응답 JSON, TTL 24h). 기록 실패는 WARN 후 200 (ADR-006)
-6. **4·5 실패 시**: 환불 + 키 삭제 후 원래 예외. AI 실패는 503, 저장 실패는 현재 500
+6. **4·5 실패 시**: 환불 + 키 삭제 후 원래 예외. AI 실패는 503 `AI_UNAVAILABLE`, 저장 실패는 503 `TEMPORARILY_UNAVAILABLE`
 
 ## 4. 시간 예산
 
@@ -77,7 +77,7 @@ jar로 확인한 기본값과 문서 확인이 필요한 항목은 [notes/spring
 - [x] `application.yml`에 `spring.ai.retry.*`, `spring.http.clients.*` 설정
 - [ ] `application.yml`에 예산 식 주석
 - [ ] 운영 서버에서 connect 시간 실측
-- [ ] read-timeout 1ms로 적용 여부 확인
+- [x] read-timeout 1ms로 적용 여부 확인 (2026-12-21: 타임아웃·재시도 1회·환불 동작)
 
 **3. 선차감 + 환불** (master 머지, PR #8)
 - [x] 호출 전에 `consumeUsage` 커밋, 실패 시 환불용 조건부 UPDATE
@@ -91,11 +91,11 @@ jar로 확인한 기본값과 문서 확인이 필요한 항목은 [notes/spring
 - [x] 테스트: `SearchServiceTest`, `RedisServiceIdempotencyTest`, `SearchControllerTest`
 - [x] 문서: ADR-005·006, `API.md`, CLAUDE.md, `FRONTEND_CHANGES.md`
 - [x] 프론트 반영, master 머지
-- [ ] 수동 확인: 같은 키 재요청 시 차감 없이 같은 응답, 동시 요청 시 409
+- [x] 같은 키 재요청 시 차감 없이 같은 응답, 동시 요청 시 409 (`SearchServiceIntegrationTest`)
 
 ### 확인 방법
 - **connect 실측** (운영 서버): `curl -o /dev/null -s -w "connect=%{time_connect}s tls=%{time_appconnect}s\n" https://api.openai.com/v1/models`. 여유가 부족하면 connect 3s + read 6s로 바꾼다(시도당 9s 유지).
-- **적용 확인** (로컬, 1~2회 과금): `read-timeout`을 `1ms`로 바꾸고 검색 1회 → `Retry error. Retry count:1` 로그 1번, 약 1s 뒤 503, ERROR 로그 cause에 `ResourceAccessException`. 확인 후 원래 값으로 되돌린다.
+- **적용 확인** (로컬, 1~2회 과금): `.\gradlew bootRun --args="--spring.http.clients.read-timeout=1ms"`로 띄우고 검색 1회 → `Retry error. Retry count:1` 로그 1번, 약 1s 뒤 503, ERROR 로그 cause에 `ResourceAccessException`. yml은 고치지 않는다.
 
 ## 6. 남은 일과 후속 과제
 
@@ -111,12 +111,13 @@ jar로 확인한 기본값과 문서 확인이 필요한 항목은 [notes/spring
 **다음 작업**
 - [x] 프롬프트 `usedWord` ↔ JSON 형식 `useword` 불일치 → Structured Outputs로 해결
 - [x] `lang` 검증 → `English`만 허용으로 해결
-- [ ] 단어 저장 실패의 상태 코드 결정 (현재 500)
+- [x] 단어 저장 실패와 차감 중 DB 오류 → 503 `TEMPORARILY_UNAVAILABLE` (ADR-003)
 - [ ] `HttpMessageNotReadableException` 로그에 사용자 입력이 섞이지 않게
-- [ ] 동시성 확인: 잔량 1에서 동시 요청 시 OpenAI 1회만 호출 (실제 DB 필요)
+- [x] 동시성 확인: 잔량 1에서 동시 요청 시 OpenAI 1회만 호출 (`SearchServiceIntegrationTest`)
 
 **후속 과제**
 - 재시도 직전 데드라인 확인 → ADR-004
 - 같은 키에 다른 요청 내용 검사(요청 해시) → ADR-006
 - `DONE` 기록 실패 대비, 키 소유권 확인 → ADR-006
-- `UsageScheduler` 키 이름 버그, OpenAI 대시보드 월 한도 → ADR-007
+- [x] `UsageScheduler` 키 이름 버그 (2026-12-22)
+- OpenAI 대시보드 월 한도 → ADR-007

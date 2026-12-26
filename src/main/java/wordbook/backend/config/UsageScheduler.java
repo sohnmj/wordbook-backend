@@ -1,17 +1,17 @@
 package wordbook.backend.config;
 
-import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import wordbook.backend.redis.RedisService;
 
 @Component
 public class UsageScheduler {
-    private final StringRedisTemplate stringRedisTemplate;
-    public UsageScheduler(StringRedisTemplate stringRedisTemplate) {
-        this.stringRedisTemplate = stringRedisTemplate;
+    private final RedisService redisService;
+    public UsageScheduler(RedisService redisService) {
+        this.redisService=redisService;
     }
     @Scheduled(cron="0 0 10 * * *")
     public void addUsage() {
-        stringRedisTemplate.opsForValue().set("API:usage", "100");
+        redisService.resetGlobalApiLimit();
     }
 }

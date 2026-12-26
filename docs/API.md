@@ -244,8 +244,8 @@ POST /api/v2/openai/search
 | 422 | `CONTENT_REJECTED` | OpenAI가 생성을 거부(refusal) | 차감(환불 없음) |
 | 429 | `USAGE_EXHAUSTED` | 일일 사용량 소진 | 변화 없음 |
 | 503 | `AI_UNAVAILABLE` | OpenAI 호출 실패(타임아웃·5xx 등), 응답 JSON 파싱 실패, 예문 누락 | 환불 |
-| 503 | `TEMPORARILY_UNAVAILABLE` | Redis 장애, 저장된 응답 복원 실패. 새 키로 재시도 | 변화 없음 |
-| 500 | (Spring 기본 에러 JSON) | 단어 저장 실패 | 환불 |
+| 503 | `TEMPORARILY_UNAVAILABLE` | Redis 장애, 저장된 응답 복원 실패, 차감 중 DB 오류. 새 키로 재시도 | 변화 없음 |
+| 503 | `TEMPORARILY_UNAVAILABLE` | 단어 저장 실패. 새 키로 재시도 | 환불 |
 
 [사용 제한] 호출 1회에 사용량 1이 차감된다.
 

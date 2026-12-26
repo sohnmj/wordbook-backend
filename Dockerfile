@@ -1,11 +1,8 @@
-FROM eclipse-temurin:17-jre-alpine
+# amd64와 arm64(Oracle A1)를 모두 지원하는 이미지 (17-jre-alpine은 amd64 전용)
+FROM eclipse-temurin:17-jre
 
-# [꿀팁] 한국 시간(KST) 설정 (Alpine 리눅스 전용 명령어로 수정)
-# Alpine 리눅스는 tzdata 패키지를 따로 설치해줘야 시간을 바꿀 수 있습니다.
+# 한국 시간(KST) 설정. tzdata는 베이스 이미지에 포함되어 있어 TZ만 지정하면 된다.
 ENV TZ=Asia/Seoul
-RUN apk add --no-cache tzdata && \
-    cp /usr/share/zoneinfo/$TZ /etc/localtime && \
-    echo $TZ > /etc/timezone
 
 WORKDIR /app
 

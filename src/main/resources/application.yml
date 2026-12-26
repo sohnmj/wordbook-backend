@@ -24,7 +24,7 @@ spring:
       on-profile: blue
 server:
   port: 8080
-  serviceAddress: 34.55.53.88
+  serviceAddress: 129.225.152.217
   serverName: blue
   env: blue
 ---
@@ -34,7 +34,7 @@ spring:
       on-profile: green
 server:
   port: 8081
-  serviceAddress: 34.55.53.88
+  serviceAddress: 129.225.152.217
   serverName: green
   env: green
 ---

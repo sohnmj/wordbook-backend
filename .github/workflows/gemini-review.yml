@@ -21,13 +21,15 @@ jobs:
           persist-credentials: 'false'
 
       - name: 'Run Gemini pull request review'
-        uses: 'google-github-actions/run-gemini-cli@v0'
+        uses: 'google-github-actions/run-gemini-cli@f77273f4c914e4bf38440cf36a0369cb64a37489' # v0.1.22
         env:
           GEMINI_CLI_TRUST_WORKSPACE: 'true'
           GITHUB_TOKEN: '${{ github.token }}'
         with:
           gemini_api_key: '${{ secrets.GEMINI_API_KEY }}'
+          gemini_cli_version: '0.74.1'
           workflow_name: 'gemini-review'
+          # core를 빈 배열로 두면 MCP 도구까지 모두 차단된다(run-gemini-cli 이슈 #532).
           settings: |-
             {
               "model": {
@@ -55,7 +57,7 @@ jobs:
                 }
               },
               "tools": {
-                "core": []
+                "core": ["mcp_github_*"]
               }
             }
           prompt: |-
@@ -91,3 +93,17 @@ jobs:
             3. 문제마다 add_comment_to_pending_review를 subjectType "LINE"으로 호출한다.
             4. pull_request_review_write를 method "submit_pending", event "COMMENT"로 한 번만 호출해 제출한다. APPROVE와 REQUEST_CHANGES는 쓰지 않는다.
                body에는 PR 전체 평가를 2~3문장으로 요약한다. 지적할 문제가 없으면 "버그나 보안 문제를 찾지 못했습니다."라고 쓴다.
+
+      # CLI는 리뷰를 제출하지 못해도 성공으로 끝날 수 있어 실제 리뷰가 있는지 확인한다.
+      - name: 'Verify review was posted'
+        env:
+          GITHUB_TOKEN: '${{ github.token }}'
+          PR_NUMBER: '${{ github.event.pull_request.number }}'
+          REPOSITORY: '${{ github.repository }}'
+        run: |-
+          reviews=$(gh api --paginate "repos/${REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and .state != "PENDING") | .id')
+          if [[ -z "${reviews}" ]]; then
+            echo "::error::Gemini가 리뷰를 제출하지 않았습니다."
+            exit 1
+          fi

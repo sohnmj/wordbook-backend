@@ -23,8 +23,9 @@ jobs:
 
   notify-failure:
     needs: 'review'
+    # 시간 초과로 끝난 job은 failure가 아니라 cancelled일 수 있다.
     if: |-
-      ${{ failure() }}
+      ${{ always() && (needs.review.result == 'failure' || needs.review.result == 'cancelled') }}
     runs-on: 'ubuntu-latest'
     permissions:
       pull-requests: 'write'

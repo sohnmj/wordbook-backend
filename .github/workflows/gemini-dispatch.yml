@@ -1,0 +1,40 @@
+# 원본: google-github-actions/run-gemini-cli examples/workflows/gemini-dispatch
+# PR이 열릴 때 한 번만 리뷰하도록 댓글 명령·이슈 분류·코드 수정 기능은 뺐다.
+name: '🔀 Gemini Dispatch'
+
+on:
+  pull_request:
+    types:
+      - 'opened'
+
+permissions: {}
+
+jobs:
+  review:
+    # 포크 PR에는 시크릿이 전달되지 않으므로 건너뛴다.
+    if: |-
+      ${{ github.event.pull_request.head.repo.fork == false }}
+    uses: './.github/workflows/gemini-review.yml'
+    permissions:
+      contents: 'read'
+      pull-requests: 'write'
+    secrets:
+      GEMINI_API_KEY: '${{ secrets.GEMINI_API_KEY }}'
+
+  notify-failure:
+    needs: 'review'
+    if: |-
+      ${{ failure() }}
+    runs-on: 'ubuntu-latest'
+    permissions:
+      pull-requests: 'write'
+    steps:
+      - name: 'Send failure comment'
+        env:
+          GITHUB_TOKEN: '${{ github.token }}'
+          PR_NUMBER: '${{ github.event.pull_request.number }}'
+          REPOSITORY: '${{ github.repository }}'
+          MESSAGE: |-
+            🤖 Gemini 리뷰에 실패했습니다. [실행 로그](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})를 확인해 주세요.
+        run: |-
+          gh pr comment "${PR_NUMBER}" --body "${MESSAGE}" --repo "${REPOSITORY}"
